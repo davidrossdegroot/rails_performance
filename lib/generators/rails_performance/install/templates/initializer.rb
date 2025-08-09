@@ -1,7 +1,18 @@
 if defined?(RailsPerformance)
   RailsPerformance.setup do |config|
-    # Redis configuration
-    config.redis = Redis.new(url: ENV["REDIS_URL"].presence || "redis://127.0.0.1:6379/0")
+    # Storage backend: 'redis' (default) or 'solid' (sqlite/ActiveRecord)
+    config.storage_backend = ENV["RAILS_PERFORMANCE_STORAGE_BACKEND"].presence || "redis"
+
+    # Redis configuration (used only when storage_backend == 'redis')
+    if config.storage_backend.to_s == "redis"
+      begin
+        require "redis"
+        config.redis = Redis.new(url: ENV["REDIS_URL"].presence || "redis://127.0.0.1:6379/0")
+      rescue LoadError
+        warn "redis gem not found; falling back to solid backend"
+        config.storage_backend = "solid"
+      end
+    end
 
     # All data we collect
     config.duration = 4.hours
@@ -27,7 +38,7 @@ if defined?(RailsPerformance)
     config.http_basic_authentication_password = "password12"
 
     # if you need an additional rules to check user permissions
-    config.verify_access_proc = proc { |controller| true }
+    config.verify_access_proc = proc { |_| true }
     # for example when you have `current_user`
     # config.verify_access_proc = proc { |controller| controller.current_user && controller.current_user.admin? }
 

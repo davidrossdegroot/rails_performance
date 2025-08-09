@@ -4,7 +4,6 @@ PATH
     rails_performance (1.4.2)
       browser
       railties
-      redis
 
 GEM
   remote: https://rubygems.org/
@@ -334,6 +333,7 @@ DEPENDENCIES
   puma
   rails (= 8.0.0)
   rails_performance!
+  redis
   sidekiq
   simplecov
   sprockets-rails

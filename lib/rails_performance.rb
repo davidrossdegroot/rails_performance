@@ -1,4 +1,3 @@
-require "redis"
 require "browser"
 require "active_support/core_ext/integer"
 require_relative "rails_performance/version"
@@ -29,11 +28,51 @@ require_relative "rails_performance/reports/resources_report"
 require_relative "rails_performance/extensions/trace"
 require_relative "rails_performance/thread/current_request"
 
+# Storage backends (Redis or SQLite via ActiveRecord)
+require_relative "rails_performance/storage/redis_storage"
+require_relative "rails_performance/storage/sqlite_storage"
+
 module RailsPerformance
   FORMAT = "%Y%m%dT%H%M"
 
+  # Select storage backend: 'redis' (default) or 'solid' (sqlite/ActiveRecord)
+  mattr_accessor :storage_backend
+  @@storage_backend = ENV["RAILS_PERFORMANCE_STORAGE_BACKEND"].presence || "redis"
+
+  # Internal storage instance
+  mattr_accessor :storage
+  @@storage = nil
+
+  # Backward-compatible accessor for legacy code/tests that call Redis methods like flushdb
+  class RedisCompatibility
+    def initialize(storage)
+      @storage = storage
+    end
+
+    def keys(pattern)
+      @storage.keys(pattern)
+    end
+
+    def mget(keys)
+      @storage.mget(Array(keys))
+    end
+
+    def set(key, value, ex: nil)
+      @storage.set(key, value, ex: ex)
+    end
+
+    def get(key)
+      @storage.get(key)
+    end
+
+    def flushdb
+      @storage.flushdb
+    end
+  end
+
+  # Keep the old API but make it a thin wrapper around the chosen storage
   mattr_accessor :redis
-  @@redis = Redis.new
+  @@redis = nil
 
   mattr_accessor :duration
   @@duration = 4.hours
@@ -77,7 +116,7 @@ module RailsPerformance
 
   # If you want to enable access by specific conditions
   mattr_accessor :verify_access_proc
-  @@verify_access_proc = proc { |controller| true }
+  @@verify_access_proc = proc { |_| true }
 
   mattr_reader :ignored_endpoints
   def self.ignored_endpoints=(endpoints)
@@ -127,8 +166,6 @@ module RailsPerformance
   @@url_options = nil
 
   # -- internal usage --
-  #
-  #
   # to store the resource monitor instance
   mattr_accessor :_resource_monitor
   @@_resource_monitor = nil
@@ -143,13 +180,38 @@ module RailsPerformance
 
   def self.setup
     yield(self)
+    setup_storage!
+  end
+
+  def self.setup_storage!
+    # If legacy config.redis is set to a Redis client, use it
+    if defined?(::Redis) && defined?(@@redis) && @@redis.is_a?(::Redis)
+      @@storage = RailsPerformance::Storage::RedisStorage.new(client: @@redis)
+      @@redis = RedisCompatibility.new(@@storage)
+      return
+    end
+
+    case @@storage_backend.to_s
+    when "redis"
+      # Try to build Redis storage; fail with helpful message if redis gem is missing
+      begin
+        require "redis"
+      rescue LoadError
+        raise "redis gem is not available. Add `gem 'redis'` to your Gemfile or set RAILS_PERFORMANCE_STORAGE_BACKEND=solid"
+      end
+      url = ENV["REDIS_URL"].presence || "redis://127.0.0.1:6379/0"
+      @@storage = RailsPerformance::Storage::RedisStorage.new(url: url)
+    else # "solid" or anything else
+      @@storage = RailsPerformance::Storage::SqliteStorage.new
+    end
+
+    @@redis = RedisCompatibility.new(@@storage)
   end
 
   def self.log(message)
     return unless RailsPerformance.debug
 
     if ::Rails.logger
-      # puts(message)
       ::Rails.logger.debug(message)
     else
       puts(message)
@@ -160,4 +222,4 @@ end
 require "rails_performance/engine"
 
 require_relative "rails_performance/gems/custom_ext"
-RailsPerformance.send :extend, RailsPerformance::Gems::CustomExtension
+RailsPerformance.extend RailsPerformance::Gems::CustomExtension

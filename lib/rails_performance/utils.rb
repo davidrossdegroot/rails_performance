@@ -19,25 +19,22 @@ module RailsPerformance
       now.strftime("%H:%M")
     end
 
-    def self.fetch_from_redis(query)
-      RailsPerformance.log "\n\n   [REDIS QUERY]   -->   #{query}\n\n"
+    def self.fetch_from_storage(query)
+      RailsPerformance.log "\n\n   [STORAGE QUERY]   -->   #{query}\n\n"
 
-      keys = RailsPerformance.redis.keys(query)
+      keys = RailsPerformance.storage.keys(query)
       return [] if keys.blank?
-      values = RailsPerformance.redis.mget(keys)
+      values = RailsPerformance.storage.mget(keys)
 
       RailsPerformance.log "\n\n   [FOUND]   -->   #{values.size}\n\n"
 
       [keys, values]
     end
 
-    def self.save_to_redis(key, value, expire = RailsPerformance.duration.to_i)
-      # TODO think here if add return
-      # return if value.empty?
-
+    def self.save_to_storage(key, value, expire = RailsPerformance.duration.to_i)
       RailsPerformance.log "  [SAVE]    key  --->  #{key}\n"
       RailsPerformance.log "  [SAVE]    value  --->  #{value.to_json}\n\n"
-      RailsPerformance.redis.set(key, value.to_json, ex: expire.to_i)
+      RailsPerformance.storage.set(key, value.to_json, ex: expire.to_i)
     end
 
     def self.days(duration = RailsPerformance.duration)

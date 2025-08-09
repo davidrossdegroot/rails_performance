@@ -1,6 +1,13 @@
 if defined?(RailsPerformance)
   RailsPerformance.setup do |config|
-    config.redis = Redis.new(url: ENV["REDIS_URL"].presence || "redis://127.0.0.1:6379/#{(Rails.env.to_s == "test") ? 1 : 0}")
+    backend = ENV["RAILS_PERFORMANCE_STORAGE_BACKEND"].presence || "redis"
+    config.storage_backend = backend
+
+    if backend == "redis"
+      require "redis"
+      config.redis = Redis.new(url: ENV["REDIS_URL"].presence || "redis://127.0.0.1:6379/#{(Rails.env.to_s == "test") ? 1 : 0}")
+    end
+
     config.duration = 6.hours
 
     config.debug = true # currently not used>
